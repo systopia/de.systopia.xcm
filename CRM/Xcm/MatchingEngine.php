@@ -338,6 +338,8 @@ class CRM_Xcm_MatchingEngine {
         || !empty($options['override_details'])
         || !empty($options['fill_fields'])
         || !empty($options['fill_address'])
+        || !empty($options['fill_email'])
+        || !empty($options['fill_phone'])
         || !empty($options['fill_details'])) {
 
       // sort out location type
@@ -407,45 +409,56 @@ class CRM_Xcm_MatchingEngine {
       // FILL CURRENT CONTACT DETAILS
       if (!empty($options['fill_details']) && is_array($options['fill_details'])) {
         foreach ($options['fill_details'] as $entity) {
-          if ($entity == 'phone') {
-            $this->addPhoneToContact(
-              $result['contact_id'],
-              $submitted_contact_data,
-              'phone',
-              $this->config->primaryPhoneType(),
-              !empty($options['fill_details_primary']),
-              $current_contact_data
-            );
-            if ($this->config->secondaryPhoneType()) {
-              $this->addPhoneToContact(
-                $result['contact_id'],
-                $submitted_contact_data,
-                'phone2',
-                $this->config->secondaryPhoneType(),
-                FALSE,
-                $current_contact_data
-              );
-            }
-            if ($this->config->tertiaryPhoneType()) {
-              $this->addPhoneToContact(
-                $result['contact_id'],
-                $submitted_contact_data,
-                'phone3',
-                $this->config->tertiaryPhoneType(),
-                FALSE,
-                $current_contact_data
-              );
-            }
-          }
-          else {
-            $this->addDetailToContact(
-              $result['contact_id'],
-              $entity,
-              $submitted_contact_data,
-              !empty($options['fill_details_primary']),
-              $current_contact_data
-            );
-          }
+          $this->addDetailToContact(
+            $result['contact_id'],
+            $entity,
+            $submitted_contact_data,
+            !empty($options['fill_details_primary']),
+            $current_contact_data
+          );
+        }
+      }
+
+      if (!empty($options['fill_email'])) {
+        $this->addEmailToContact(
+          $result['contact_id'],
+          $submitted_contact_data,
+          !empty($options['fill_details_primary']),
+          $current_contact_data,
+          $options['fill_email']
+        );
+      }
+
+      if (!empty($options['fill_phone'])) {
+        $this->addPhoneToContact(
+          $result['contact_id'],
+          $submitted_contact_data,
+          'phone',
+          $this->config->primaryPhoneType(),
+          !empty($options['fill_details_primary']),
+          $current_contact_data,
+          $options['fill_phone']
+        );
+        if ($this->config->secondaryPhoneType()) {
+          $this->addPhoneToContact(
+            $result['contact_id'],
+            $submitted_contact_data,
+            'phone2',
+            $this->config->secondaryPhoneType(),
+            FALSE,
+            $current_contact_data,
+            $options['fill_phone']
+          );
+        }
+        if ($this->config->tertiaryPhoneType()) {
+          $this->addPhoneToContact(
+            $result['contact_id'],
+            $submitted_contact_data,
+            'phone3',
+            $this->config->tertiaryPhoneType(),
+            FALSE,
+            $current_contact_data
+          );
         }
       }
 
@@ -631,9 +644,19 @@ class CRM_Xcm_MatchingEngine {
   protected function addDetailToContact($contact_id, $entity, &$data, $as_primary = FALSE, &$data_update = NULL) {
   // phpcs:enable
     if (!empty($data[$entity])) {
-      // Params for a possible "create" API call.
-      $create_detail_call['contact_id'] = $contact_id;
-      // sort out location/website type
+      // sort out location type
+      if (empty($data['location_type_id'])) {
+        $location_type_id = $this->config->defaultLocationType();
+      }
+      else {
+        $location_type_id = $data['location_type_id'];
+      }
+
+      // get attribute
+      // for email and phone that works
+      $attribute = strtolower($entity);
+      $sorting = 'is_primary desc';
+      $create_detail_call = [];
       if (strtolower($entity) == 'website') {
         $create_detail_call['website_type_id'] = $data['website_type_id'] ?? $this->config->defaultWebsiteType();
         $sorting = 'id desc';
@@ -656,6 +679,12 @@ class CRM_Xcm_MatchingEngine {
       ]);
       if (empty($existing_entity['count'])) {
         // there is none -> create
+        $create_detail_call = [
+          $attribute         => $data[$entity],
+          'contact_id'       => $contact_id,
+          'location_type_id' => $location_type_id,
+        ];
+
         // mark as primary if requested
         if ($as_primary) {
           $create_detail_call['is_primary'] = 1;
@@ -692,6 +721,91 @@ class CRM_Xcm_MatchingEngine {
   }
 
   /**
+   * Add an email address to the contact
+   *
+   * @param int $contact_id
+   * @param array $data
+   *   Submitted data.
+   * @param bool $as_primary
+   *  Mark the email as primary
+   * @param array $data_update
+   *  The current contact data
+   * @param int $fillOption
+   *  Either 0: do nothing
+   *         1: Fill if contact has no email
+   *         2: Fill if contact has no email of this type
+   *         3: Fill if contact has not this email address
+   *
+   * @throws \CRM_Core_Exception
+   */
+  protected function addEmailToContact(
+    $contact_id,
+    &$data,
+    $as_primary = FALSE,
+    &$data_update = NULL,
+    $fillOption = 3
+  ) {
+    if (empty($fillOption)) {
+      return;
+    }
+    if (!empty($data['email'])) {
+      // sort out location type
+      if (empty($data['location_type_id'])) {
+        $location_type_id = $this->config->defaultLocationType();
+      }
+      else {
+        $location_type_id = $data['location_type_id'];
+      }
+
+      // Check whether an email with this location type already exists.
+      $api_query = [
+        'contact_id'   => $contact_id,
+        'options' => [
+          'sort'  => 'is_primary desc',
+          'limit' => 1,
+        ],
+      ];
+      if ($fillOption == 3) {
+        $api_query['email'] = $data['email'];
+      }
+      elseif ($fillOption == 2) {
+        $api_query['location_type_id'] = $location_type_id;
+      }
+
+      // some value was submitted -> check if there is already an existing one
+      $existing_entity = civicrm_api3('Email', 'get', $api_query);
+      if (empty($existing_entity['count'])) {
+        // there is none -> create
+        $create_detail_call = [
+          'email'         => $data['email'],
+          'contact_id'       => $contact_id,
+          'location_type_id' => $location_type_id,
+        ];
+
+        // mark as primary if requested
+        if ($as_primary) {
+          $create_detail_call['is_primary'] = 1;
+        }
+
+        // create the detail
+        civicrm_api3('Email', 'create', $create_detail_call);
+
+        // mark in update_data
+        if ($data_update && is_array($data_update)) {
+          $data_update['email'] = $data['email'];
+        }
+      }
+      else {
+        // there already is a detail withe same value...
+        if ($as_primary) {
+          // ...and config says it should be primary -> make it sure it's primary:
+          $this->makeExistingDetailPrimary($contact_id, 'Email', 'email', $data['email']);
+        }
+      }
+    }
+  }
+
+  /**
    * Add a phone number to the contact
    *
    * @param int $contact_id
@@ -704,15 +818,26 @@ class CRM_Xcm_MatchingEngine {
    *  Mark the phone as primary
    * @param $data_update
    *  The current contact data
+   * @param int $fillOption
+   *  Either 0: do nothing
+   *         1: Fill if contact has no phone
+   *         2: Fill if contact has no phone of this type
+   *         3: Fill if contact has not this phone number
    * @throws \CRM_Core_Exception
    */
+  // phpcs:ignore Generic.Metrics.CyclomaticComplexity.TooHigh
   protected function addPhoneToContact($contact_id,
     &$data,
     $attribute = 'phone',
     $phone_type_id = NULL,
     $as_primary = FALSE,
-    &$data_update = NULL
+    &$data_update = NULL,
+    $fillOption = 3,
   ) {
+
+    if (empty($fillOption)) {
+      return;
+    }
     if (!empty($data[$attribute])) {
       // sort out location type
       if (empty($data['location_type_id'])) {
@@ -722,16 +847,29 @@ class CRM_Xcm_MatchingEngine {
         $location_type_id = $data['location_type_id'];
       }
 
+      // Check whether a phone with this location type and phone type already exists.
+      // We dont check whether the numbers are equal.
       $api_query = [
-        'phone'     => $data[$attribute],
         'contact_id'   => $contact_id,
         'options' => [
           'sort'  => 'is_primary desc',
           'limit' => 1,
         ],
       ];
-      if ($phone_type_id) {
-        $api_query['phone_type_id'] = $phone_type_id;
+      if (3 === $fillOption) {
+        $phoneNumeric = preg_replace('/[^\d%]/', '', $data[$attribute]);
+        if (!empty($phoneNumeric)) {
+          $api_query['phone_numeric'] = $phoneNumeric;
+        }
+        else {
+          $api_query['phone'] = $data[$attribute];
+        }
+      }
+      elseif (2 === $fillOption) {
+        $api_query['location_type_id'] = $location_type_id;
+        if ($phone_type_id) {
+          $api_query['phone_type_id'] = $phone_type_id;
+        }
       }
 
       // some value was submitted -> check if there is already an existing one
@@ -1409,7 +1547,7 @@ class CRM_Xcm_MatchingEngine {
       $submitted_value = $submitted_values[$data_attribute] ?? '';
 
       // mitigate api quirk: sometimes a single value is returned as a 1-array
-      if (is_array($original_value) && count($original_value) == 1 && is_string($submitted_value)) {
+      if (is_array($original_value) && count($original_value) === 1 && is_string($submitted_value)) {
         $original_value = reset($original_value);
       }
 
