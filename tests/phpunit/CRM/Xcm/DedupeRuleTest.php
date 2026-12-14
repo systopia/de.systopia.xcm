@@ -53,6 +53,17 @@ class CRM_Xcm_DedupeRuleTest extends CRM_Xcm_TestBase implements HeadlessInterfa
   }
 
   /**
+   * The rule gets the normalised number, not the submitted one.
+   */
+  public function testPhoneNumeric(): void {
+    $this->setXCMRules(['DEDUPE_' . $this->createRule(['phone_numeric' => 'civicrm_phone'])]);
+    $contact = $this->createContactWithRandomEmail();
+    $this->assertAPI3('Phone', 'create', ['contact_id' => $contact['id'], 'phone' => '+43 680 1337199']);
+
+    $this->assertXCMLookup(['phone' => '0680 1337199', 'phone_numeric' => '436801337199'], $contact['id']);
+  }
+
+  /**
    * @param array<string, string> $fields
    *   Field name => table name
    *

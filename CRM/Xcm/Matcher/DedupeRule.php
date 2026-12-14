@@ -43,7 +43,7 @@ class CRM_Xcm_Matcher_DedupeRule extends CRM_Xcm_MatchingRule {
 
     if ($this->isContactType($contact_type, $contact_data)) {
       // it's the right type, let's go:
-      $dedupeParams = CRM_Dedupe_Finder::formatParams($contact_data, $contact_type);
+      $dedupeParams = $this->getDedupeParams($contact_data, $contact_type);
       if ([] === $dedupeParams) {
         // Nothing to search for. Core's legacydedupefinder extension would take this
         // as a request for all duplicates in the database, and XCM would match one.
@@ -66,6 +66,27 @@ class CRM_Xcm_Matcher_DedupeRule extends CRM_Xcm_MatchingRule {
     }
 
     return $this->createResultUnmatched();
+  }
+
+  /**
+   * Get the submitted data in the format core's dedupe search expects
+   *
+   * @param array<string, mixed> $contactData
+   * @param string $contactType
+   *
+   * @return array<string, mixed>
+   *   Field values by table name, empty if there's nothing to search for
+   */
+  private function getDedupeParams(array $contactData, string $contactType): array {
+    $dedupeParams = CRM_Dedupe_Finder::formatParams($contactData, $contactType);
+
+    $phoneNumeric = preg_replace('/[^\d]/', '', (string) ($contactData['phone_numeric'] ?? ''));
+    if ('' !== $phoneNumeric) {
+      // Core calculates this from "phone", but it has to be the normalised number.
+      $dedupeParams['civicrm_phone']['phone_numeric'] = $phoneNumeric;
+    }
+
+    return $dedupeParams;
   }
 
   /**
