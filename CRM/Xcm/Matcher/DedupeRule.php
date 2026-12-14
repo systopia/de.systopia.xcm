@@ -78,6 +78,10 @@ class CRM_Xcm_Matcher_DedupeRule extends CRM_Xcm_MatchingRule {
    *   Field values by table name, empty if there's nothing to search for
    */
   private function getDedupeParams(array $contactData, string $contactType): array {
+    if (!empty($contactData['birth_date'])) {
+      // CRM_Dedupe_Finder::formatParams() has deprecated all other formats.
+      $contactData['birth_date'] = CRM_Utils_Date::processDate($contactData['birth_date']);
+    }
     $dedupeParams = CRM_Dedupe_Finder::formatParams($contactData, $contactType);
 
     $phoneNumeric = preg_replace('/[^\d]/', '', (string) ($contactData['phone_numeric'] ?? ''));

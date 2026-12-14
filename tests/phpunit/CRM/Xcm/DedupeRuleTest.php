@@ -63,6 +63,13 @@ class CRM_Xcm_DedupeRuleTest extends CRM_Xcm_TestBase implements HeadlessInterfa
     $this->assertXCMLookup(['phone' => '0680 1337199', 'phone_numeric' => '436801337199'], $contact['id']);
   }
 
+  public function testBirthDate(): void {
+    $this->setXCMRules(['DEDUPE_' . $this->createRule(['birth_date' => 'civicrm_contact'])]);
+    $contact = $this->createContactWithRandomEmail(['birth_date' => '1980-05-17']);
+
+    $this->assertXCMLookup(['birth_date' => '17.05.1980'], $contact['id']);
+  }
+
   /**
    * @param array<string, string> $fields
    *   Field name => table name
