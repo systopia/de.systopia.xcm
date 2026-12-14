@@ -44,11 +44,15 @@ class CRM_Xcm_Matcher_DedupeRule extends CRM_Xcm_MatchingRule {
     if ($this->isContactType($contact_type, $contact_data)) {
       // it's the right type, let's go:
       $dedupeParams = CRM_Dedupe_Finder::formatParams($contact_data, $contact_type);
-      $dedupeParams['check_permission'] = '';
+      if ([] === $dedupeParams) {
+        // Nothing to search for. Core's legacydedupefinder extension would take this
+        // as a request for all duplicates in the database, and XCM would match one.
+        return $this->createResultUnmatched();
+      }
       $finderParams = [
         'rule_group_id' => $this->dedupeGroupId,
         'contact_type' => $contact_type,
-        'check_permission' => TRUE,
+        'check_permission' => FALSE,
         'excluded_contact_ids' => [],
         'match_params' => $dedupeParams,
         'rule' => 'Unsupervised',
